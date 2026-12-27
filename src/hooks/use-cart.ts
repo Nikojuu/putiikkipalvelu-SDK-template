@@ -38,6 +38,17 @@ const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const baseQuantities = new Map<string, number>(); // Quantity before pending changes (for rollback)
 const DEBOUNCE_MS = 300;
 
+type UpdateResult = { success: boolean; error?: string; code?: string };
+
+// Latest unfinished quantity update per item, so validation can wait for it
+const pendingUpdates = new Map<string, Promise<UpdateResult>>();
+const trackUpdate = (itemKey: string, update: Promise<UpdateResult>) => {
+  pendingUpdates.set(itemKey, update);
+  return update.finally(() => {
+    if (pendingUpdates.get(itemKey) === update) pendingUpdates.delete(itemKey);
+  });
+};
+
 type CartState = {
   items: CartItem[];
   loading: boolean;
@@ -166,7 +177,7 @@ export const useCart = create<CartState>()((set, get) => ({
     const existingTimer = debounceTimers.get(itemKey);
     if (existingTimer) clearTimeout(existingTimer);
 
-    return new Promise((resolve) => {
+    return trackUpdate(itemKey, new Promise((resolve) => {
       const timer = setTimeout(async () => {
         const delta = pendingDeltas.get(itemKey) || 0;
         const baseQty = baseQuantities.get(itemKey) || 0;
@@ -202,7 +213,7 @@ export const useCart = create<CartState>()((set, get) => ({
       }, DEBOUNCE_MS);
 
       debounceTimers.set(itemKey, timer);
-    });
+    }));
   },
 
   // Decrement quantity (debounced)
@@ -242,7 +253,7 @@ export const useCart = create<CartState>()((set, get) => ({
     const existingTimer = debounceTimers.get(itemKey);
     if (existingTimer) clearTimeout(existingTimer);
 
-    return new Promise((resolve) => {
+    return trackUpdate(itemKey, new Promise((resolve) => {
       const timer = setTimeout(async () => {
         const delta = pendingDeltas.get(itemKey) || 0;
         const baseQty = baseQuantities.get(itemKey) || 0;
@@ -278,12 +289,20 @@ export const useCart = create<CartState>()((set, get) => ({
       }, DEBOUNCE_MS);
 
       debounceTimers.set(itemKey, timer);
-    });
+    }));
   },
 
   // Validate cart before checkout
   validateCart: async (campaigns?: Campaign[]) => {
     set({ loading: true, error: null });
+
+    // The backend must know the quantities on screen before it compares them
+    const updates = await Promise.all(pendingUpdates.values());
+    const failed = updates.find((update) => !update.success);
+    if (failed) {
+      set({ loading: false });
+      return { success: false, error: failed.error };
+    }
 
     const cartItems = get().items;
     const result = await apiValidateCart(cartItems, campaigns);
