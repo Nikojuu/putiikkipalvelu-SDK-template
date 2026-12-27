@@ -212,6 +212,11 @@ export default async function PaymentSuccessPage({
                         {item.name}
                       </h3>
                       <div className="font-secondary text-sm text-charcoal/60 space-y-0.5">
+                        {item.optionName && item.optionValue && (
+                          <p>
+                            {item.optionName}: {item.optionValue}
+                          </p>
+                        )}
                         <p>Määrä: {item.quantity} kpl</p>
                         <p>Yksikköhinta: {formatPrice(item.price)}</p>
                         {/* 0 % = seller outside the VAT register (or no VAT):

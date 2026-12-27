@@ -12,6 +12,7 @@ import { CampaignAddedCartItems } from "./CampaignAddedCartItems";
 import { DiscountCodeInput } from "./DiscountCodeInput";
 import {
   calculateCartWithCampaigns,
+  getDiscountRemovalMessage,
   isCampaignActive,
   type Campaign,
 } from "@putiikkipalvelu/storefront-sdk";
@@ -41,7 +42,10 @@ function calculateDiscountAmount(
   return discount.discountValue;
 }
 
-const CartPage = ({ campaigns }: { campaigns: Campaign[] }) => {
+const CartPage = ({ campaigns: initialCampaigns }: { campaigns: Campaign[] }) => {
+  // Replaced by the live campaigns whenever the cart is validated, so the
+  // summary matches checkout even if the store config is cached
+  const [campaigns, setCampaigns] = useState(initialCampaigns);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isValidating, setIsValidating] = useState(false);
 
@@ -53,7 +57,9 @@ const CartPage = ({ campaigns }: { campaigns: Campaign[] }) => {
     calculateCartWithCampaigns(cart.items, campaigns);
 
   // Calculate discount amount locally
-  const discountAmount = calculateDiscountAmount(cart.discount, cartTotal);
+  // Campaigns take priority: checkout drops the code when one applies
+  const discountAmount =
+    totalSavings > 0 ? 0 : calculateDiscountAmount(cart.discount, cartTotal);
 
   // Find Buy X Pay Y campaign for CampaignAddedCartItems component
   const buyXPayYCampaign = campaigns.find(
@@ -82,7 +88,9 @@ const CartPage = ({ campaigns }: { campaigns: Campaign[] }) => {
       description:
         "Varaamasi tuotteet vapautettiin ja ostoskorisi on ennallaan. Voit jatkaa tilausta uudelleen.",
     });
-    cart.validateCart(campaigns);
+    cart.validateCart(campaigns).then((result) => {
+      if (result.data?.campaigns) setCampaigns(result.data.campaigns);
+    });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Clear validation error when cart items change
@@ -112,6 +120,7 @@ const CartPage = ({ campaigns }: { campaigns: Campaign[] }) => {
     }
 
     const validation = result.data!;
+    if (validation.campaigns) setCampaigns(validation.campaigns);
 
     if (validation.hasChanges) {
       // Build toast message from changes
@@ -136,8 +145,13 @@ const CartPage = ({ campaigns }: { campaigns: Campaign[] }) => {
           `${validation.changes.ticketSalesWindowRemoved} lippua poistettiin: myyntiaika ei ole käynnissä`
         );
       }
+      if (validation.changes.campaignChanged) {
+        messages.push("Kampanja-alennus on muuttunut");
+      }
       if (validation.changes.discountCouponRemoved) {
-        messages.push("Alennuskoodi poistettiin kampanja-alennuksen vuoksi");
+        messages.push(
+          getDiscountRemovalMessage(validation.changes.discountRemovalReason)
+        );
       }
 
       // Show warning toast
