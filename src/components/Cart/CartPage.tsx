@@ -12,6 +12,7 @@ import { CampaignAddedCartItems } from "./CampaignAddedCartItems";
 import { DiscountCodeInput } from "./DiscountCodeInput";
 import {
   calculateCartWithCampaigns,
+  calculateDiscountAmount,
   getDiscountRemovalMessage,
   isCampaignActive,
   type Campaign,
@@ -25,22 +26,6 @@ export type ShipmentMethods = {
   max_estimate_delivery_days: number | null;
   cost: number;
 };
-
-/**
- * Calculate discount amount from discount code
- */
-function calculateDiscountAmount(
-  discount: { discountType: "PERCENTAGE" | "FIXED_AMOUNT"; discountValue: number } | null,
-  cartTotal: number
-): number {
-  if (!discount) return 0;
-
-  if (discount.discountType === "PERCENTAGE") {
-    return Math.round(cartTotal * (discount.discountValue / 100));
-  }
-  // FIXED_AMOUNT: discountValue is already in cents
-  return discount.discountValue;
-}
 
 const CartPage = ({ campaigns: initialCampaigns }: { campaigns: Campaign[] }) => {
   // Replaced by the live campaigns whenever the cart is validated, so the
@@ -59,7 +44,9 @@ const CartPage = ({ campaigns: initialCampaigns }: { campaigns: Campaign[] }) =>
   // Calculate discount amount locally
   // Campaigns take priority: checkout drops the code when one applies
   const discountAmount =
-    totalSavings > 0 ? 0 : calculateDiscountAmount(cart.discount, cartTotal);
+    cart.discount && totalSavings === 0
+      ? calculateDiscountAmount(cartTotal, cart.discount)
+      : 0;
 
   // Find Buy X Pay Y campaign for CampaignAddedCartItems component
   const buyXPayYCampaign = campaigns.find(

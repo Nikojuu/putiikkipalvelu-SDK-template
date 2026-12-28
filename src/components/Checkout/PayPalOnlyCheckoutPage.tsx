@@ -12,6 +12,7 @@ import {
 } from "@/components/Checkout/SelectShipmentMethod";
 import {
   calculateCartWithCampaigns,
+  calculateDiscountAmount,
   type Campaign,
   type ShipmentMethodsResponse,
   type TicketHolderData,
@@ -34,9 +35,7 @@ const PayPalOnlyCheckoutPage = ({ campaigns }: { campaigns: Campaign[] }) => {
   const { cartTotal } = calculateCartWithCampaigns(cartItems, campaigns);
 
   const discountAmount = discount
-    ? discount.discountType === "PERCENTAGE"
-      ? Math.round((cartTotal * discount.discountValue) / 100)
-      : discount.discountValue
+    ? calculateDiscountAmount(cartTotal, discount)
     : 0;
   const cartTotalAfterDiscount = cartTotal - discountAmount;
 

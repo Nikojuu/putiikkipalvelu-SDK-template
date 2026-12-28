@@ -12,6 +12,7 @@ import {
 } from "@/components/Checkout/SelectShipmentMethod";
 import {
   calculateCartWithCampaigns,
+  calculateDiscountAmount,
   type Campaign,
   type ShipmentMethodsResponse,
   type TicketHolderData,
@@ -40,9 +41,7 @@ const StripeCheckoutPage = ({
 
   // Calculate discount amount from discount code (if applied)
   const discountAmount = discount
-    ? discount.discountType === "PERCENTAGE"
-      ? Math.round((cartTotal * discount.discountValue) / 100)
-      : discount.discountValue
+    ? calculateDiscountAmount(cartTotal, discount)
     : 0;
 
   // Cart total after discount code (used for free shipping threshold)
