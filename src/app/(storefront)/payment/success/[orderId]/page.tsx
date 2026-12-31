@@ -131,6 +131,18 @@ export default async function PaymentSuccessPage({
     (item) => item.itemType === "SHIPPING",
   );
 
+  // Delivery is taxed at the rates of the goods sold. The rate stored on the
+  // shipment method is only their weighted average, so it is never shown.
+  // Free campaign lines carry no value and therefore no share of the delivery.
+  const paidItems = productItems.filter((item) => item.price * item.quantity > 0);
+  const shippingVatRates = [
+    ...new Set(
+      (paidItems.length > 0 ? paidItems : productItems).map((item) =>
+        Number(item.vatRate),
+      ),
+    ),
+  ];
+
   return (
     <section className="pt-8 md:pt-16 pb-16 bg-warm-white min-h-screen">
       <PurchaseTracker
@@ -287,14 +299,13 @@ export default async function PaymentSuccessPage({
                     </span>
                   </div>
 
-                  {Number(order.orderShipmentMethod.vatRate) > 0 && (
+                  {shippingVatRates.some((rate) => rate > 0) && (
                     <div className="flex justify-between items-center font-secondary">
                       <span className="text-charcoal/60">ALV:</span>
                       <span className="text-charcoal">
-                        {Number(order.orderShipmentMethod.vatRate)
-                          .toFixed(1)
-                          .replace(".", ",")}
-                        %
+                        {shippingVatRates
+                          .map((rate) => `${rate.toFixed(1).replace(".", ",")}%`)
+                          .join(" / ")}
                       </span>
                     </div>
                   )}
