@@ -20,6 +20,7 @@ import {
   apiRemoveFromCart,
   apiValidateCart,
   apiApplyDiscountCode,
+  apiGetDiscountCode,
   apiRemoveDiscountCode,
 } from "@/lib/actions/cartActions";
 
@@ -105,8 +106,17 @@ export const useCart = create<CartState>()((set, get) => ({
   syncWithBackend: async () => {
     set({ loading: true, error: null });
     try {
-      const data = await apiFetchCart();
-      set({ items: data.items, loading: false });
+      // The code stays on the backend cart over a page load and is charged at
+      // checkout, so it must come back on screen together with the items
+      const [data, discount] = await Promise.all([
+        apiFetchCart(),
+        apiGetDiscountCode(),
+      ]);
+      set({
+        items: data.items,
+        loading: false,
+        ...(discount.success && { discount: discount.data.discount }),
+      });
     } catch (error) {
       console.error("Failed to sync cart:", error);
       set({ loading: false });
