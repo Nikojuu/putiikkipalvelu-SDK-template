@@ -2,6 +2,7 @@
 
 import Subtitle from "@/components/subtitle";
 import { useCart } from "@/hooks/use-cart";
+import { getCartChangeMessage, getGoodsTotal } from "@/lib/cart-changes";
 import { Loader2 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -13,7 +14,6 @@ import { DiscountCodeInput } from "./DiscountCodeInput";
 import {
   calculateCartWithCampaigns,
   calculateDiscountAmount,
-  getDiscountRemovalMessage,
   isCampaignActive,
   type Campaign,
 } from "@putiikkipalvelu/storefront-sdk";
@@ -28,14 +28,15 @@ export type ShipmentMethods = {
 };
 
 const CartPage = ({ campaigns: initialCampaigns }: { campaigns: Campaign[] }) => {
-  // Replaced by the live campaigns whenever the cart is validated, so the
-  // summary matches checkout even if the store config is cached
-  const [campaigns, setCampaigns] = useState(initialCampaigns);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isValidating, setIsValidating] = useState(false);
 
   const router = useRouter();
   const cart = useCart();
+  // Replaced by the live campaigns whenever the cart is validated, so the
+  // summary matches checkout even if the store config is cached
+  const campaigns = cart.liveCampaigns ?? initialCampaigns;
+  const shownTotal = getGoodsTotal(cart.items, campaigns, cart.discount);
 
   // Calculate cart with campaigns applied
   const { calculatedItems, cartTotal, originalTotal, totalSavings } =
@@ -75,9 +76,7 @@ const CartPage = ({ campaigns: initialCampaigns }: { campaigns: Campaign[] }) =>
       description:
         "Varaamasi tuotteet vapautettiin ja ostoskorisi on ennallaan. Voit jatkaa tilausta uudelleen.",
     });
-    cart.validateCart(campaigns).then((result) => {
-      if (result.data?.campaigns) setCampaigns(result.data.campaigns);
-    });
+    cart.validateCart(campaigns);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Clear validation error when cart items change
@@ -93,7 +92,7 @@ const CartPage = ({ campaigns: initialCampaigns }: { campaigns: Campaign[] }) =>
     setIsValidating(true);
     setValidationError(null); // Clear previous errors
 
-    const result = await cart.validateCart(campaigns);
+    const result = await cart.validateCart(campaigns, shownTotal);
 
     if (!result.success) {
       console.error("Validation failed:", result.error);
@@ -107,45 +106,13 @@ const CartPage = ({ campaigns: initialCampaigns }: { campaigns: Campaign[] }) =>
     }
 
     const validation = result.data!;
-    if (validation.campaigns) setCampaigns(validation.campaigns);
 
     if (validation.hasChanges) {
-      // Build toast message from changes
-      const messages: string[] = [];
-      if (validation.changes.removedItems > 0) {
-        messages.push(
-          `${validation.changes.removedItems} tuotetta poistettiin (loppu varastosta tai poistettu)`
-        );
-      }
-      if (validation.changes.quantityAdjusted > 0) {
-        messages.push(
-          `${validation.changes.quantityAdjusted} tuotteen määrää vähennettiin varastotilanteen mukaan`
-        );
-      }
-      if (validation.changes.priceChanged > 0) {
-        messages.push(
-          `${validation.changes.priceChanged} tuotteen hinta päivitettiin`
-        );
-      }
-      if (validation.changes.ticketSalesWindowRemoved > 0) {
-        messages.push(
-          `${validation.changes.ticketSalesWindowRemoved} lippua poistettiin: myyntiaika ei ole käynnissä`
-        );
-      }
-      if (validation.changes.campaignChanged) {
-        messages.push("Kampanja-alennus on muuttunut");
-      }
-      if (validation.changes.discountCouponRemoved) {
-        messages.push(
-          getDiscountRemovalMessage(validation.changes.discountRemovalReason)
-        );
-      }
-
       // Show warning toast
       toast({
         title:
           "Ostoskorissa on tapahtunut muutoksia. Tarkista ostoskori ennen jatkamista.",
-        description: messages.join(". "),
+        description: getCartChangeMessage(validation.changes),
         variant: "default",
         className:
           "bg-amber-50 border-amber-200 dark:bg-amber-900 dark:border-amber-800",

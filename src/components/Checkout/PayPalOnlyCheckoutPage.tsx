@@ -5,6 +5,7 @@ import { useState } from "react";
 import CustomerDataForm from "@/components/Checkout/CustomerDataForm";
 import TicketHoldersForm from "@/components/Checkout/TicketHoldersForm";
 import { useCart } from "@/hooks/use-cart";
+import { useConfirmCart } from "@/hooks/use-confirm-cart";
 import { CustomerData } from "@/lib/zodSchemas";
 import {
   SelectShipmentMethod,
@@ -29,9 +30,11 @@ import { PayPalPayButton } from "./PayPalPayButton";
  * on the shipping step (or right after customer data / ticket holders when
  * nothing ships). No pending order exists until the buyer clicks.
  */
-const PayPalOnlyCheckoutPage = ({ campaigns }: { campaigns: Campaign[] }) => {
+const PayPalOnlyCheckoutPage = ({ campaigns: initialCampaigns }: { campaigns: Campaign[] }) => {
   const { toast } = useToast();
-  const { items: cartItems, discount } = useCart();
+  const { items: cartItems, discount, liveCampaigns } = useCart();
+  const campaigns = liveCampaigns ?? initialCampaigns;
+  const confirmCart = useConfirmCart(campaigns);
   const { cartTotal } = calculateCartWithCampaigns(cartItems, campaigns);
 
   const discountAmount = discount
@@ -190,6 +193,7 @@ const PayPalOnlyCheckoutPage = ({ campaigns }: { campaigns: Campaign[] }) => {
       ticketHolders={ticketHolders}
       disabled={(shipmentRequired && !selectedShipping) || isLoading}
       onLoadingChange={setIsLoading}
+      onBeforeCheckout={confirmCart}
       cartItems={cartItems}
       cartTotal={cartTotalAfterDiscount}
       discountCode={discount?.code}

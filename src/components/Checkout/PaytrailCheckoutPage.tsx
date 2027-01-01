@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import CustomerDataForm from "@/components/Checkout/CustomerDataForm";
 import TicketHoldersForm from "@/components/Checkout/TicketHoldersForm";
 import { useCart } from "@/hooks/use-cart";
+import { useConfirmCart } from "@/hooks/use-confirm-cart";
 import { CustomerData, customerDataSchema } from "@/lib/zodSchemas";
 import {
   SelectShipmentMethod,
@@ -39,7 +40,7 @@ import { trackBeginCheckout } from "@/lib/gtm";
 const PAYMENT_PAGE_TIMEOUT_MS = 30 * 60 * 1000;
 
 const PaytrailCheckoutPage = ({
-  campaigns,
+  campaigns: initialCampaigns,
   showPaypal = false,
 }: {
   campaigns: Campaign[];
@@ -47,7 +48,9 @@ const PaytrailCheckoutPage = ({
 }) => {
   const router = useRouter();
   const { toast } = useToast();
-  const { items: cartItems, discount } = useCart();
+  const { items: cartItems, discount, liveCampaigns } = useCart();
+  const campaigns = liveCampaigns ?? initialCampaigns;
+  const confirmCart = useConfirmCart(campaigns);
   const { cartTotal } = calculateCartWithCampaigns(cartItems, campaigns);
 
   // Calculate discount amount from discount code (if applied)
@@ -95,6 +98,13 @@ const PaytrailCheckoutPage = ({
     } catch {
       // Best effort — the reconcile cron releases it eventually.
     }
+  };
+
+  // Release first: the customer's own reservation would otherwise count
+  // against them in the cart check.
+  const prepareCheckout = async () => {
+    await releasePreviousOrder();
+    return confirmCart();
   };
 
   // PayPal checkout failed AFTER the Paytrail order was released: the bank
@@ -200,7 +210,10 @@ const PaytrailCheckoutPage = ({
 
     // Skip shipping for ticket-only carts — create Paytrail session directly
     if (!requiresShipping) {
-      await releasePreviousOrder();
+      if (!(await prepareCheckout())) {
+        setIsLoading(false);
+        return;
+      }
       const result = await apiCreatePaytrailCheckoutSession(null, data);
 
       if (result.success) {
@@ -271,7 +284,10 @@ const PaytrailCheckoutPage = ({
         return;
       }
 
-      await releasePreviousOrder();
+      if (!(await prepareCheckout())) {
+        setIsLoading(false);
+        return;
+      }
       const result = await apiCreatePaytrailCheckoutSession(
         null,
         validatedCustomerData.data,
@@ -345,7 +361,10 @@ const PaytrailCheckoutPage = ({
 
     const chosenShipmentMethod = chosenShipmentMethodForApi();
 
-    await releasePreviousOrder();
+    if (!(await prepareCheckout())) {
+      setIsLoading(false);
+      return;
+    }
     const result = await apiCreatePaytrailCheckoutSession(
       chosenShipmentMethod,
       validatedCustomerData,
@@ -473,7 +492,7 @@ const PaytrailCheckoutPage = ({
                   ticketHolders={ticketHolders}
                   disabled={isLoading}
                   onLoadingChange={setIsLoading}
-                  onBeforeCheckout={releasePreviousOrder}
+                  onBeforeCheckout={prepareCheckout}
                   onCheckoutFailed={handlePaypalFailed}
                   cartItems={cartItems}
                   cartTotal={cartTotalAfterDiscount}

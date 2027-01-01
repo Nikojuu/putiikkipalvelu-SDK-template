@@ -5,6 +5,7 @@ import { useState } from "react";
 import CustomerDataForm from "@/components/Checkout/CustomerDataForm";
 import TicketHoldersForm from "@/components/Checkout/TicketHoldersForm";
 import { useCart } from "@/hooks/use-cart";
+import { useConfirmCart } from "@/hooks/use-confirm-cart";
 import { CustomerData, customerDataSchema } from "@/lib/zodSchemas";
 import {
   SelectShipmentMethod,
@@ -29,14 +30,16 @@ import { PayPalPayButton } from "./PayPalPayButton";
 import { trackBeginCheckout } from "@/lib/gtm";
 
 const StripeCheckoutPage = ({
-  campaigns,
+  campaigns: initialCampaigns,
   showPaypal = false,
 }: {
   campaigns: Campaign[];
   showPaypal?: boolean;
 }) => {
   const { toast } = useToast();
-  const { items: cartItems, discount } = useCart();
+  const { items: cartItems, discount, liveCampaigns } = useCart();
+  const campaigns = liveCampaigns ?? initialCampaigns;
+  const confirmCart = useConfirmCart(campaigns);
   const { cartTotal } = calculateCartWithCampaigns(cartItems, campaigns);
 
   // Calculate discount amount from discount code (if applied)
@@ -122,6 +125,11 @@ const StripeCheckoutPage = ({
         return;
       }
 
+      if (!(await confirmCart())) {
+        setIsLoading(false);
+        return;
+      }
+
       const result = await apiCreateStripeCheckoutSession(null, data);
 
       if (result.success) {
@@ -187,6 +195,11 @@ const StripeCheckoutPage = ({
 
       if (showPaypal) {
         setStep(paymentChoiceStep);
+        setIsLoading(false);
+        return;
+      }
+
+      if (!(await confirmCart())) {
         setIsLoading(false);
         return;
       }
@@ -263,6 +276,11 @@ const StripeCheckoutPage = ({
           serviceId: selectedShipping.serviceId,
         }
       : null;
+
+    if (!(await confirmCart())) {
+      setIsLoading(false);
+      return;
+    }
 
     const result = await apiCreateStripeCheckoutSession(
       chosenShipmentMethod,
@@ -399,6 +417,7 @@ const StripeCheckoutPage = ({
                 ticketHolders={ticketHolders}
                 disabled={!selectedShipping || isLoading}
                 onLoadingChange={setIsLoading}
+                onBeforeCheckout={confirmCart}
                 cartItems={cartItems}
                 cartTotal={cartTotalAfterDiscount}
                 discountCode={discount?.code}
@@ -438,6 +457,7 @@ const StripeCheckoutPage = ({
             ticketHolders={ticketHolders}
             disabled={isLoading}
             onLoadingChange={setIsLoading}
+            onBeforeCheckout={confirmCart}
             cartItems={cartItems}
             cartTotal={cartTotalAfterDiscount}
             discountCode={discount?.code}
