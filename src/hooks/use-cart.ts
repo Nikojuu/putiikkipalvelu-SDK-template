@@ -23,6 +23,7 @@ import {
   apiGetDiscountCode,
   apiRemoveDiscountCode,
 } from "@/lib/actions/cartActions";
+import { getGoodsTotal } from "@/lib/cart-changes";
 
 // Re-export CartItem for backwards compatibility
 export type { CartItem };
@@ -57,6 +58,10 @@ type CartState = {
   discount: AppliedDiscount | null;
   discountLoading: boolean;
   discountError: string | null;
+  // Campaigns from the latest validation; the page's own may come from a cache
+  liveCampaigns: Campaign[] | null;
+  // Goods total of the latest validation: what the customer agreed to pay
+  confirmedTotal: number | null;
 
   // Sync with Redis
   syncWithBackend: () => Promise<void>;
@@ -82,8 +87,11 @@ type CartState = {
     variationId?: string
   ) => Promise<{ success: boolean; error?: string; code?: string }>;
 
+  // shownTotal: the goods total on the customer's screen. A different total
+  // after the validation is reported as a change.
   validateCart: (
-    campaigns?: Campaign[]
+    campaigns?: Campaign[],
+    shownTotal?: number | null
   ) => Promise<{ success: boolean; data?: CartValidationResponse; error?: string }>;
 
   // Discount code operations
@@ -101,6 +109,8 @@ export const useCart = create<CartState>()((set, get) => ({
   discount: null,
   discountLoading: false,
   discountError: null,
+  liveCampaigns: null,
+  confirmedTotal: null,
 
   // Load cart from Redis
   syncWithBackend: async () => {
@@ -303,7 +313,7 @@ export const useCart = create<CartState>()((set, get) => ({
   },
 
   // Validate cart before checkout
-  validateCart: async (campaigns?: Campaign[]) => {
+  validateCart: async (campaigns, shownTotal) => {
     set({ loading: true, error: null });
 
     // The backend must know the quantities on screen before it compares them
@@ -331,7 +341,22 @@ export const useCart = create<CartState>()((set, get) => ({
         });
       }
 
-      return { success: true, data: result.data };
+      const liveCampaigns = result.data.campaigns ?? campaigns ?? [];
+      const confirmedTotal = getGoodsTotal(
+        result.data.items,
+        liveCampaigns,
+        get().discount
+      );
+      set({ liveCampaigns, confirmedTotal });
+      const totalChanged = shownTotal != null && shownTotal !== confirmedTotal;
+
+      return {
+        success: true,
+        data: {
+          ...result.data,
+          hasChanges: result.data.hasChanges || totalChanged,
+        },
+      };
     } else {
       console.error("Failed to validate cart:", result.error);
       set({ loading: false, error: result.error });

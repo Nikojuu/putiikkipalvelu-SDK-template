@@ -36,11 +36,11 @@ export function PayPalPayButton({
   /** Lets the parent extend its own isLoading guard over this button */
   onLoadingChange?: (loading: boolean) => void;
   /**
-   * Runs after validation, before the PayPal order is created. The Paytrail
-   * page uses this to release its already-created pending order so stock is
-   * never reserved twice.
+   * Runs before the PayPal order is created: checks the cart, and on the
+   * Paytrail page first releases the pending order so stock is never reserved
+   * twice. Returns false when the PayPal order must not be created.
    */
-  onBeforeCheckout?: () => Promise<void>;
+  onBeforeCheckout: () => Promise<boolean>;
   /**
    * The PayPal checkout failed AFTER onBeforeCheckout already ran — the
    * parent must tear down any state that depended on the released order
@@ -68,7 +68,12 @@ export function PayPalPayButton({
 
     trackBeginCheckout(cartItems, cartTotal, discountCode);
 
-    await onBeforeCheckout?.();
+    if (!(await onBeforeCheckout())) {
+      onCheckoutFailed?.();
+      setIsLoading(false);
+      onLoadingChange?.(false);
+      return;
+    }
 
     const result = await apiCreatePayPalCheckoutSession(
       shipment,
